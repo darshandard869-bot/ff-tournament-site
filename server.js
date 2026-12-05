@@ -4,21 +4,15 @@ import crypto from "crypto";
 
 const { Pool } = pg;
 
-const pool = process.env.PGHOST
-  ? new Pool({
-      host: process.env.PGHOST,
-      port: Number(process.env.PGPORT || 5432),
-      database: process.env.PGDATABASE,
-      user: process.env.PGUSER,
-      password: process.env.PGPASSWORD,
-      ssl: false,
-    })
-  : new Pool({
-      connectionString: process.env.DATABASE_URL?.trim(),
-      ssl: process.env.DATABASE_URL?.includes("render.com")
-        ? { rejectUnauthorized: false }
-        : false,
-    });
+const pool = new Pool({
+  host: "dpg-dcs7dus8bjmc739631p0-a",
+  port: 5432,
+  database: "ff_db_o5h2",
+  user: "ff_db_o5h2_user",
+  password: process.env.PGPASSWORD,
+  ssl: false,
+});
+
 
 
 
