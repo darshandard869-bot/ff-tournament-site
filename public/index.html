@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FF Arena — Free Fire Tournaments</title>
+  <style>
+    :root { --bg:#0b0f17; --card:#131a29; --accent:#ff6b00; --text:#f3f6fc; --muted:#94a3b8; --ok:#10b981; --err:#ef4444; }
+    * { box-sizing:border-box; font-family:system-ui,-apple-system,sans-serif; }
+    body { margin:0; background:var(--bg); color:var(--text); padding:16px; max-width:720px; margin-inline:auto; }
+    header { display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; }
+    h1 { font-size:1.25rem; margin:0; color:var(--accent); }
+    .badge { background:#1e293b; padding:6px 12px; border-radius:999px; font-size:.85rem; }
+    .card { background:var(--card); border:1px solid #1f2937; border-radius:12px; padding:16px; margin-bottom:16px; }
+    .modes { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:12px; }
+    button { background:#1e293b; color:var(--text); border:1px solid #334155; padding:10px; border-radius:8px; font-weight:600; cursor:pointer; }
+    button.active, button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+    .slots { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:10px; }
+    .slot { padding:10px 6px; text-align:center; border-radius:8px; background:#1e293b; border:1px solid #334155; font-size:.85rem; }
+    .slot.booked { background:#27272a; color:#71717a; border-color:#3f3f46; cursor:not-allowed; }
+    .slot.selected { border:2px solid var(--accent); background:#2a180d; }
+    input, select { width:100%; padding:10px; margin:6px 0 12px; border-radius:8px; border:1px solid #334155; background:#0f172a; color:#fff; }
+    .row { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    .msg { padding:10px; border-radius:8px; margin-top:10px; font-size:.9rem; display:none; }
+    .msg.ok { display:block; background:rgba(16,185,129,.15); color:var(--ok); border:1px solid var(--ok); }
+    .msg.err { display:block; background:rgba(239,68,68,.15); color:var(--err); border:1px solid var(--err); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🔥 FF ARENA LOBBY</h1>
+    <a href="/admin.html" class="badge" style="color:#fff;text-decoration:none;">Admin Panel →</a>
+  </header>
+
+  <div class="card">
+    <div class="modes">
+      <button class="active" onclick="selectMode('SQUAD', 12, 4, this)">Squad (12)</button>
+      <button onclick="selectMode('DUO', 24, 2, this)">Duo (24)</button>
+      <button onclick="selectMode('SOLO', 48, 1, this)">Solo (48)</button>
+      <button onclick="selectMode('CS_4V4', 2, 4, this)">4v4 CS (2)</button>
+    </div>
+    <label>Select Live Tournament</label>
+    <select id="tournamentSelect" onchange="loadTournamentDetails()"></select>
+    <div id="tMeta" style="font-size:.85rem;color:var(--muted);"></div>
+  </div>
+
+  <div class="card">
+    <strong>1. Pick an Open Slot</strong>
+    <div id="slotGrid" class="slots"></div>
+  </div>
+
+  <div class="card">
+    <strong>2. Enter Roster Details</strong>
+    <input id="userId" placeholder="Your Registered User UUID" />
+    <input id="teamName" placeholder="Team / Squad Name (optional for Solo)" />
+    <div id="rosterInputs"></div>
+    <button class="primary" style="width:100%;" onclick="bookSlot()">Lock & Confirm Slot</button>
+    <div id="bookMsg" class="msg"></div>
+  </div>
+
+  <div class="card">
+    <strong>3. Room ID & Password (Unlocks T-15 Mins)</strong>
+    <p style="font-size:.85rem;color:var(--muted);margin:6px 0 10px;">Confirmed players can reveal room details 15 minutes before match start.</p>
+    <button style="width:100%;" onclick="revealRoom()">Check / Reveal Room Code</button>
+    <div id="roomBox" class="msg"></div>
+  </div>
+
+<script>
+  let currentMode = 'SQUAD', maxSlots = 12, teamSize = 4, selectedSlot = null, bookedSet = new Set();
+
+  function selectMode(mode, slots, size, btn) {
+    currentMode = mode; maxSlots = slots; teamSize = size; selectedSlot = null;
+    document.querySelectorAll('.modes button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    renderRosterFields();
+    loadTournaments();
+  }
+
+  function renderRosterFields() {
+    const box = document.getElementById('rosterInputs');
+    box.innerHTML = '';
+    for (let i = 1; i <= teamSize; i++) {
+      box.innerHTML += `<div class="row">
+        <input class="ign" placeholder="Player ${i} IGN" />
+        <input class="uid" placeholder="Player ${i} FF UID (8-12 digits)" inputmode="numeric" />
+      </div>`;
+    }
+  }
+
+  async function loadTournaments() {
+    const sel = document.getElementById('tournamentSelect');
+    sel.innerHTML = '<option value="">Loading...</option>';
+    try {
+      const res = await fetch(`/api/v1/tournaments?mode=${currentMode}`);
+      const data = await res.json();
+      if (!data.tournaments?.length) {
+        sel.innerHTML = '<option value="">No active tournaments in this mode</option>';
+        bookedSet = new Set();
+        renderSlots();
+        return;
+      }
+      sel.innerHTML = data.tournaments.map(t =>
+        `<option value="${t.id}">${t.title} — Fee ₹${t.entry_fee} | Prize ₹${t.prize_pool}</option>`
+      ).join('');
+      loadTournamentDetails();
+    } catch {
+      sel.innerHTML = '<option value="">Connect database to load live lobbies</option>';
+      renderSlots();
+    }
+  }
+
+  async function loadTournamentDetails() {
+    const id = document.getElementById('tournamentSelect').value;
+    bookedSet = new Set();
+    if (!id) return renderSlots();
+    const res = await fetch(`/api/v1/tournaments/${id}`);
+    const data = await res.json();
+    if (data.tournament) {
+      maxSlots = data.tournament.max_slots;
+      teamSize = data.tournament.team_size;
+      document.getElementById('tMeta').textContent =
+        `Map: ${(data.tournament.map_pool || []).join(', ')} | Starts: ${new Date(data.tournament.starts_at).toLocaleString()}`;
+      renderRosterFields();
+    }
+    (data.entries || []).forEach(e => bookedSet.add(Number(e.slot_number)));
+    renderSlots();
+  }
+
+  function renderSlots() {
+    const grid = document.getElementById('slotGrid');
+    grid.innerHTML = '';
+    for (let s = 1; s <= maxSlots; s++) {
+      const isBooked = bookedSet.has(s);
+      const div = document.createElement('div');
+      div.className = 'slot' + (isBooked ? ' booked' : '') + (selectedSlot === s ? ' selected' : '');
+      div.textContent = isBooked ? `#${s} FULL` : `Slot #${s}`;
+      if (!isBooked) div.onclick = () => { selectedSlot = s; renderSlots(); };
+      grid.appendChild(div);
+    }
+  }
+
+  async function bookSlot() {
+    const msg = document.getElementById('bookMsg');
+    const tournamentId = document.getElementById('tournamentSelect').value;
+    const userId = document.getElementById('userId').value.trim();
+    const teamName = document.getElementById('teamName').value.trim();
+    const igns = [...document.querySelectorAll('.ign')].map(i => i.value.trim());
+    const uids = [...document.querySelectorAll('.uid')].map(i => i.value.trim());
+
+    if (!tournamentId) return showMsg(msg, 'Select a tournament first.', false);
+    if (!selectedSlot) return showMsg(msg, 'Tap an open slot above first.', false);
+    if (!userId) return showMsg(msg, 'Enter your User UUID.', false);
+
+    const roster = igns.map((ign, idx) => ({ ign, uid: uids[idx] }));
+    const res = await fetch(`/api/v1/tournaments/${tournamentId}/slots/lock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId, slotNumber: selectedSlot, teamName, roster })
+    });
+    const data = await res.json();
+    if (!res.ok) return showMsg(msg, data.error || 'Booking failed', false);
+    showMsg(msg, `Slot #${selectedSlot} locked! Status: ${data.entry.payment_status}`, true);
+    loadTournamentDetails();
+  }
+
+  async function revealRoom() {
+    const box = document.getElementById('roomBox');
+    const tournamentId = document.getElementById('tournamentSelect').value;
+    const userId = document.getElementById('userId').value.trim();
+    if (!tournamentId || !userId) return showMsg(box, 'Select tournament & enter your User UUID.', false);
+
+    const res = await fetch(`/api/v1/tournaments/${tournamentId}/room?userId=${encodeURIComponent(userId)}`);
+    const data = await res.json();
+    if (!res.ok) return showMsg(box, data.error || 'Room not available yet', false);
+    showMsg(box, data.rooms.map(r => `Match ${r.matchNumber} (${r.mapName}) — ID: ${r.roomId || 'TBA'} | Pass: ${r.roomPassword || 'TBA'}`).join(' | '), true);
+  }
+
+  function showMsg(el, text, ok) {
+    el.className = 'msg ' + (ok ? 'ok' : 'err');
+    el.textContent = text;
+  }
+
+  renderRosterFields();
+  loadTournaments();
+</script>
+</body>
+</html>
