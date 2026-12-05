@@ -12,6 +12,83 @@ const pool = new Pool({
 const app = express();
 app.use(express.json());
 app.use(express.static("public"));
+async function initDb() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      username TEXT UNIQUE NOT NULL,
+      wallet_balance NUMERIC(12,2) NOT NULL DEFAULT 0.00,
+      is_banned BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS tournaments (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      title TEXT NOT NULL,
+      mode TEXT NOT NULL CHECK (mode IN ('SOLO','DUO','SQUAD','CS_4V4')),
+      team_size INT NOT NULL,
+      max_slots INT NOT NULL,
+      entry_fee NUMERIC(10,2) NOT NULL DEFAULT 0.00,
+      prize_pool NUMERIC(12,2) NOT NULL DEFAULT 0.00,
+      map_pool TEXT[] NOT NULL DEFAULT '{}',
+      scoring_config JSONB NOT NULL DEFAULT '{}'::jsonb,
+      status TEXT NOT NULL DEFAULT 'OPEN',
+      starts_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS tournament_entries (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      tournament_id UUID NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+      captain_user_id UUID NOT NULL REFERENCES users(id),
+      slot_number INT NOT NULL,
+      team_name TEXT,
+      roster JSONB NOT NULL,
+      payment_status TEXT NOT NULL DEFAULT 'PENDING',
+      lock_expires_at TIMESTAMPTZ,
+      total_points INT NOT NULL DEFAULT 0,
+      total_kills INT NOT NULL DEFAULT 0,
+      booyahs INT NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (tournament_id, slot_number),
+      UNIQUE (tournament_id, captain_user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS matches (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      tournament_id UUID NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+      match_number INT NOT NULL,
+      map_name TEXT NOT NULL,
+      room_id TEXT,
+      room_password TEXT,
+      status TEXT NOT NULL DEFAULT 'SCHEDULED',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (tournament_id, match_number)
+    );
+
+    CREATE TABLE IF NOT EXISTS match_results (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      match_id UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+      entry_id UUID NOT NULL REFERENCES tournament_entries(id) ON DELETE CASCADE,
+      placement INT,
+      kills INT NOT NULL DEFAULT 0,
+      rounds_won INT NOT NULL DEFAULT 0,
+      rounds_lost INT NOT NULL DEFAULT 0,
+      points_awarded INT NOT NULL DEFAULT 0,
+      UNIQUE (match_id, entry_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS transactions (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL REFERENCES users(id),
+      tournament_id UUID REFERENCES tournaments(id),
+      type TEXT NOT NULL,
+      amount NUMERIC(12,2) NOT NULL,
+      gateway_ref TEXT UNIQUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+}
 
 const MODE_TEAM_SIZE = {
   SOLO: 1,
@@ -345,8 +422,8 @@ app.post("/api/v1/admin/matches/:matchId/results", async (req, res) => {
     client.release();
   }
 });
-
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`FF Tournament Server running on port ${PORT}`);
 });
+
