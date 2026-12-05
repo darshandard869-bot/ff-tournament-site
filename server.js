@@ -5,13 +5,14 @@ import crypto from "crypto";
 const { Pool } = pg;
 
 const pool = new Pool({
-  host: "dpg-dcs7dus8bjmc739631p0-a",
+  host: "PASTE_FULL_EXTERNAL_HOSTNAME_HERE",
   port: 5432,
   database: "ff_db_o5h2",
   user: "ff_db_o5h2_user",
   password: process.env.PGPASSWORD,
-  ssl: false,
+  ssl: { rejectUnauthorized: false },
 });
+
 
 
 
