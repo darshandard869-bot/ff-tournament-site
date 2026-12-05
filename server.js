@@ -14,14 +14,32 @@ const pool = new Pool({
 });
 
 
-
-
-
-
 const app = express();
 app.use(express.json());
 app.use(express.static("public"));
 async function initDb() {
+  async function initDb(retries = 5) {
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS users (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          username TEXT UNIQUE NOT NULL,
+          wallet_balance NUMERIC(12,2) NOT NULL DEFAULT 0.00,
+          is_banned BOOLEAN NOT NULL DEFAULT FALSE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      // keep your remaining CREATE TABLE statements here
+      return;
+    } catch (err) {
+      console.error(`DB init attempt ${attempt} failed:`, err.message);
+      if (attempt === retries) throw err;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+  }
+  
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
