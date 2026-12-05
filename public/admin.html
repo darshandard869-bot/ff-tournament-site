@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FF Arena — Admin Control</title>
+  <style>
+    :root { --bg:#090d14; --card:#121927; --accent:#3b82f6; --text:#f8fafc; --muted:#94a3b8; --ok:#10b981; --err:#ef4444; }
+    * { box-sizing:border-box; font-family:system-ui,-apple-system,sans-serif; }
+    body { margin:0; background:var(--bg); color:var(--text); padding:16px; max-width:720px; margin-inline:auto; }
+    header { display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; }
+    h1 { font-size:1.2rem; margin:0; color:var(--accent); }
+    .card { background:var(--card); border:1px solid #1e293b; border-radius:12px; padding:16px; margin-bottom:16px; }
+    input, textarea, button { width:100%; padding:10px; margin:6px 0 12px; border-radius:8px; border:1px solid #334155; background:#0f172a; color:#fff; }
+    button { background:var(--accent); border-color:var(--accent); font-weight:600; cursor:pointer; }
+    .msg { padding:10px; border-radius:8px; font-size:.9rem; display:none; }
+    .msg.ok { display:block; background:rgba(16,185,129,.15); color:var(--ok); border:1px solid var(--ok); }
+    .msg.err { display:block; background:rgba(239,68,68,.15); color:var(--err); border:1px solid var(--err); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🛡️ FF ARENA ADMIN</h1>
+    <a href="/" style="color:var(--muted);text-decoration:none;font-size:.9rem;">← Player Lobby</a>
+  </header>
+
+  <div class="card">
+    <strong>Submit Match Results & Auto-Calculate Points</strong>
+    <p style="font-size:.85rem;color:var(--muted);margin:6px 0;">Paste Match UUID and JSON results array (<code>entryId</code>, <code>placement</code>, <code>kills</code>, or <code>roundsWon</code>/<code>roundsLost</code> for 4v4).</p>
+    <input id="matchId" placeholder="Match UUID" />
+    <textarea id="resultsJson" rows="6">[
+  { "entryId": "ENTRY_UUID_HERE", "placement": 1, "kills": 8 }
+]</textarea>
+    <button onclick="submitResults()">Save Match Results</button>
+    <div id="resMsg" class="msg"></div>
+  </div>
+
+  <div class="card">
+    <strong>Server & Database Health Check</strong>
+    <button style="background:#1e293b;border-color:#334155;" onclick="checkHealth()">Test Database Connection</button>
+    <div id="healthMsg" class="msg"></div>
+  </div>
+
+<script>
+  async function submitResults() {
+    const box = document.getElementById('resMsg');
+    const matchId = document.getElementById('matchId').value.trim();
+    if (!matchId) return show(box, 'Enter Match UUID.', false);
+    let results;
+    try { results = JSON.parse(document.getElementById('resultsJson').value); }
+    catch { return show(box, 'Invalid JSON format.', false); }
+
+    const res = await fetch(`/api/v1/admin/matches/${encodeURIComponent(matchId)}/results`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ results })
+    });
+    const data = await res.json();
+    if (!res.ok) return show(box, data.error || 'Error saving results', false);
+    show(box, `Updated ${data.count} entry standings!`, true);
+  }
+
+  async function checkHealth() {
+    const box = document.getElementById('healthMsg');
+    const res = await fetch('/api/v1/health');
+    const data = await res.json();
+    show(box, data.ok ? 'Database connected & healthy!' : (data.error || 'Connection failed'), data.ok);
+  }
+
+  function show(el, text, ok) {
+    el.className = 'msg ' + (ok ? 'ok' : 'err');
+    el.textContent = text;
+  }
+</script>
+</body>
+</html>
